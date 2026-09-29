@@ -94,7 +94,7 @@ let () =
         Mgit_create.cmd; Mgit_set.cmd; Mgit_get.cmd; Mgit_head.cmd
       ; Mgit_list.cmd; Mgit_bundle.cmd; Mgit_gc.cmd; Mgit_repl.cmd
       ; Mgit_pull.cmd; Mgit_branches.cmd; Mgit_pack.cmd; Mgit_checkout.cmd
-      ; Mgit_expand.cmd; Mgit_remove.cmd
+      ; Mgit_expand.cmd; Mgit_remove.cmd; Mgit_log.cmd
       ]
   in
   Cmd.(exit (eval cmd))

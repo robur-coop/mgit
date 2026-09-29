@@ -24,6 +24,7 @@ depends: [
   "miou"
   "ohex"
   "optint"
+  "ptime"
   "httpcats" {>= "0.3.4"}
   "h1"
   "x509"
