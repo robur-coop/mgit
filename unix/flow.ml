@@ -9,12 +9,54 @@ let ctx ?(ssh = "ssh") ?authenticator () = { ssh; authenticator }
 (* TCP/IP *)
 
 let resolve host port =
-  let hints = Unix.[ AI_SOCKTYPE SOCK_STREAM ] in
+  let hints = Unix.[ AI_SOCKTYPE SOCK_STREAM; AI_FAMILY PF_INET ] in
   match Unix.getaddrinfo host (string_of_int port) hints with
   | [] -> error_msgf "%s:%d: no address" host port
   | infos -> Ok (List.map (fun { Unix.ai_addr; _ } -> ai_addr) infos)
   | exception Unix.Unix_error (err, _, _) ->
       error_msgf "%s: %s" host (Unix.error_message err)
+
+let pp_sockaddr ppf = function
+  | Unix.ADDR_UNIX name -> Format.fprintf ppf "<%s>" name
+  | Unix.ADDR_INET (inet_addr, port) ->
+      Format.fprintf ppf "%s:%d" (Unix.string_of_inet_addr inet_addr) port
+
+let connect ?port ?tls_config host =
+  let port =
+    match (port, tls_config) with
+    | None, None -> 80
+    | None, Some _ -> 443
+    | Some port, _ -> port
+  in
+  let* addr = Result.map List.hd (resolve host port) in
+  let[@warning "-8"] (Unix.ADDR_INET (inet_addr, port)) = addr in
+  let socket =
+    if Unix.is_inet6_addr inet_addr then Miou_unix.tcpv6 ()
+    else Miou_unix.tcpv4 ()
+  in
+  let timeout = Miou.async @@ fun () -> Miou_unix.sleep 5.0; `Timeout in
+  let connect =
+    Miou.async @@ fun () ->
+    Miou_unix.connect socket addr;
+    `Connected
+  in
+  match Miou.await_first [ timeout; connect ] with
+  | Error exn ->
+      Miou_unix.close socket;
+      error_msgf "Got an unexpected exception while connecting (%a): %s"
+        pp_sockaddr addr (Printexc.to_string exn)
+  | Ok `Timeout ->
+      Miou_unix.close socket;
+      error_msgf "Connection to %s (via %a) timeout" host pp_sockaddr addr
+  | Ok `Connected -> begin
+      let ipaddr = Ipaddr_unix.of_inet_addr inet_addr in
+      match tls_config with
+      | Some tls_config ->
+          let tls = Tls_miou_unix.client_of_fd tls_config socket in
+          let epoch = Tls_miou_unix.epoch tls in
+          Ok (`Tls tls, ipaddr, port, epoch)
+      | None -> Ok (`Tcp socket, ipaddr, port, None)
+    end
 
 let owned ~finally value =
   let resource = Miou.Ownership.create ~finally value in
@@ -127,9 +169,13 @@ module Client = struct
       | _ -> ()
     in
     let meth = (meth :> H1.Method.t) in
+    let resolver = `User connect in
+    let authenticator = ctx.authenticator in
+    let follow_redirect = true in
+    let fn = handler in
     match
-      Httpcats.request ?authenticator:ctx.authenticator ~follow_redirect:true
-        ~meth ~headers ?body ~fn:handler ~uri ()
+      Httpcats.request ~resolver ?authenticator ~follow_redirect ~meth ~headers
+        ?body ~fn ~uri ()
     with
     | Ok (resp, ()) when Httpcats.Status.is_successful resp.Httpcats.status ->
         Ok ()

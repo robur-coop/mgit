@@ -77,8 +77,20 @@ let term =
 let cmd =
   let doc =
     "Populate a block device which represents a Git repository with a new \
-     entry."
+     commit."
   in
-  let man = [] in
+  let man =
+    [
+      `S "SYNOPSIS"
+    ; `P
+        "It is possible to add or modify the contents of a file in the Git \
+         repository represented by the given $(i,block-device). If the user \
+         specifies a remote repository, this change will then be $(b,push) to \
+         that remote repository."
+    ; `P
+        "In the case of $(b,push), this operation (just like $(i,pull)) can be \
+         carried out via various protocols such as SSH or HTTP."
+    ]
+  in
   let info = Cmd.info ~doc ~man "set" in
   Cmd.v info term

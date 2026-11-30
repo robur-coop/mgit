@@ -51,7 +51,17 @@ let () =
          depend on your repository). Next, we synchronise our \
          $(i,block-device) with our repository. Finally, we add a file called \
          $(b,mgit.txt) to the repository, and it will be automatically pushed \
-         to your remote repository."
+         to your remote repository."; `S "PROTOCOLS"
+    ; `P
+        "With regard to communication with remote repositories for $(b,pull) \
+         or $(b,push), $(tname) offers several protocols, such as SSH or HTTP."
+    ; `P
+        "In the case of SSH, $(tname) uses your $(b,ssh) client directly, but \
+         you can modify the command to use via $(b,MGIT_SSH) (if you wish to \
+         add more options or use a different program)."
+    ; `P
+        "As for HTTP, $(tname) uses its own OCaml implementation of HTTP as \
+         well as its own OCaml implementation of TLS."
     ]
   in
   let info = Cmd.info "mgit" ~doc ~man ~envs:[ Mgit_cli.ssh; Mgit_cli.date ] in

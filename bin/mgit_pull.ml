@@ -42,13 +42,6 @@ let cmd =
          several protocols, such as SSH and HTTPS, or synchronisation with a \
          local repository."
     ; `P
-        "In the case of SSH, $(tname) uses your $(b,ssh) client directly, but \
-         you can modify the command to use via $(b,MGIT_SSH) (if you wish to \
-         add more options or use a different program)."
-    ; `P
-        "As for HTTP, $(tname) uses its own OCaml implementation of HTTP as \
-         well as its own OCaml implementation of TLS."
-    ; `P
         "During synchronisation, $(tname) displays the changes that have taken \
          place in the repository between the latest commit on the remote \
          repository and the current commit, provided that the negotiation was \

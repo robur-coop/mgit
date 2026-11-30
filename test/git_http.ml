@@ -120,7 +120,7 @@ let () =
         let root =
           if Filename.is_relative dir then Sys.getcwd () / dir else dir
         in
-        let address = Unix.inet_addr_loopback in
+        let address = Unix.inet_addr_any in
         let port = int_of_string port in
         (root, address, port)
     | _ ->
@@ -128,7 +128,10 @@ let () =
         exit 1
   in
   let sockaddr = Unix.ADDR_INET (address, port) in
-  let socket = Miou_unix.tcpv4 () in
+  let socket =
+    if Unix.is_inet6_addr address then Miou_unix.tcpv6 ()
+    else Miou_unix.tcpv4 ()
+  in
   Unix.setsockopt (Miou_unix.to_file_descr socket) Unix.SO_REUSEADDR true;
   Miou_unix.bind_and_listen socket sockaddr;
   let ready = Miou.Computation.create () in
