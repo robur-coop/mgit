@@ -22,7 +22,7 @@
   262144
 
   $ echo b2 | mgit set disk.img /b.txt - > /dev/null
-  $ truncate -s 1MiB disk.img
+  $ truncate -s 1048576 disk.img
   $ mgit expand disk.img
   $ mgit list disk.img /
   a.txt
