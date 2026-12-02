@@ -88,6 +88,12 @@ module Make (Block : Blk.BLOCK) (Flow : Sync.S) = struct
     | Error (`Msg _ as err) -> Error err
     | Error (`Out_of_space | `Not_found _) -> error_msgf "Invalid block-device"
 
+  let expand ?length block =
+    match Store.expand ?length block with
+    | Ok () -> Ok ()
+    | Error (`Msg _ as err) -> Error err
+    | Error (`Out_of_space | `Not_found _) -> error_msgf "Invalid block-device"
+
   let make : type k.
          ?branch:string
       -> ?depth:int

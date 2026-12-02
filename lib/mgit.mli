@@ -59,6 +59,13 @@ module Make (Block : Blk.BLOCK) (Flow : Sync.S) : sig
       of it used as a reception temporary buffer, the rest is split into the two
       zones of the generations. *)
 
+  val expand : ?length:int -> Block.t -> (unit, [> error ]) result
+  (** [expand block] grows the layout of the repository in [block] up to
+      [length] bytes (the length of [block] by default), by keeping the ratio
+      between the temporary buffer and the two zones of the generations. The
+      current generation is kept. Nothing changes if the layout already covers
+      [length] bytes. *)
+
   val make :
        ?branch:string
     -> ?depth:int

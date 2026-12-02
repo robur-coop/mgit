@@ -9,6 +9,7 @@ module Make (Block : Mgit_blk.BLOCK) : sig
   val format :
     ?ratio:float -> ?length:int -> Block.t -> (unit, [> error ]) result
 
+  val expand : ?length:int -> Block.t -> (unit, [> error ]) result
   val load : Block.t -> (t, [> error ]) result
   val protect : t -> (unit -> 'a) -> 'a
   val references : t -> (string * Carton.Uid.t) list

@@ -83,3 +83,8 @@
  (package mgit)
  (applies_to transport)
  (deps %{bin:mgit} %{bin:mgit.http} fake-ssh))
+
+(cram
+ (package mgit)
+ (applies_to expand)
+ (deps %{bin:mgit} count.ml))

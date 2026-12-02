@@ -249,6 +249,21 @@ module Make (Block : BLOCK) = struct
     | Some x, None | None, Some x -> Ok x
     | None, None -> error_msgf "No valid superblock found"
 
+  let align_down ~sector_size v = v land lnot (sector_size - 1)
+  let align_up ~sector_size v = align_down ~sector_size (v + sector_size - 1)
+
+  let layout ~sector_size ~ratio length =
+    let usable = length - (2 * sector_size) in
+    if usable < 6 * sector_size then error_msgf "Block-device too small"
+    else begin
+      let buf_off = 2 * sector_size in
+      let buf_len =
+        align_down ~sector_size (int_of_float (float_of_int usable *. ratio))
+      in
+      let zone_len = align_down ~sector_size ((usable - buf_len) / 2) in
+      Ok (buf_off, buf_len, zone_len)
+    end
+
   let format ?(ratio = 1. /. 3.) ~rd ~wr ?length blk =
     let sector_size = Block.sector_size blk in
     let length =
@@ -260,37 +275,111 @@ module Make (Block : BLOCK) = struct
       | None -> Block.length blk
     in
     if ratio <= 0. || ratio >= 1. then invalid_arg "Blk.format: bad ratio";
-    let usable = length - (2 * sector_size) in
-    if usable < 6 * sector_size then error_msgf "Block-device too small"
+    let* buf_off, buf_len, zone_len = layout ~sector_size ~ratio length in
+    let zone_a_off = buf_off + buf_len in
+    let zone_b_off = zone_a_off + zone_len in
+    let empty = Bstr.make (sector_size - 4 - 72) '\000' in
+    let* metadata = rd empty |> open_error in
+    let t =
+      {
+        generation= 0L
+      ; active= `A
+      ; buf_off
+      ; buf_len
+      ; zone_a_off
+      ; zone_a_len= zone_len
+      ; zone_b_off
+      ; zone_b_len= zone_len
+      ; wr
+      ; rd
+      ; metadata
+      ; blk
+      }
+    in
+    let bstr = Bstr.create sector_size in
+    store t bstr;
+    Block.atomic_write blk ~dst_off:0 bstr;
+    Block.atomic_write blk ~dst_off:sector_size bstr;
+    Ok t
+
+  let copy t ~src ~dst ~len =
+    let sector_size = Block.sector_size t.blk in
+    let bstr = Bstr.create sector_size in
+    let rec go pos =
+      if pos < len then begin
+        Block.atomic_read t.blk ~src_off:(src + pos) bstr;
+        Block.atomic_write t.blk ~dst_off:(dst + pos) bstr;
+        go (pos + sector_size)
+      end
+    in
+    go 0
+
+  let overlap (a, a_len) (b, b_len) = a < b + b_len && b < a + a_len
+
+  let expand ?used ?length t =
+    let sector_size = Block.sector_size t.blk in
+    let length =
+      match length with
+      | Some length when length land (sector_size - 1) = 0 -> length
+      | Some length ->
+          Fmt.invalid_arg "The given length (%d) is not sector-aligned (%d)"
+            length sector_size
+      | None -> Block.length t.blk
+    in
+    let total = t.buf_len + t.zone_a_len + t.zone_b_len in
+    let old_end = t.buf_off + total in
+    if length > Block.length t.blk then
+      error_msgf
+        "The block-device is smaller (%d) than the requested length (%d)"
+        (Block.length t.blk) length
+    else if length <= old_end then Ok t
     else begin
-      let align_down v = v land lnot (sector_size - 1) in
-      let buf_off = 2 * sector_size in
-      let buf_len = align_down (int_of_float (float_of_int usable *. ratio)) in
-      let zone_len = align_down ((usable - buf_len) / 2) in
+      let ratio = float_of_int t.buf_len /. float_of_int total in
+      let* buf_off, buf_len, zone_len = layout ~sector_size ~ratio length in
       let zone_a_off = buf_off + buf_len in
       let zone_b_off = zone_a_off + zone_len in
-      let empty = Bstr.make (sector_size - 4 - 72) '\000' in
-      let* metadata = rd empty |> open_error in
-      let t =
-        {
-          generation= 0L
-        ; active= `A
-        ; buf_off
-        ; buf_len
-        ; zone_a_off
-        ; zone_a_len= zone_len
-        ; zone_b_off
-        ; zone_b_len= zone_len
-        ; wr
-        ; rd
-        ; metadata
-        ; blk
-        }
+      let src_off, src_len = bounds t `Active in
+      let used =
+        match used with
+        | Some used -> Int.min src_len (align_up ~sector_size used)
+        | None -> src_len
       in
-      let bstr = Bstr.create sector_size in
-      store t bstr;
-      Block.atomic_write blk ~dst_off:0 bstr;
-      Block.atomic_write blk ~dst_off:sector_size bstr;
-      Ok t
+      if
+        buf_len < t.buf_len
+        || zone_len < t.zone_a_len
+        || zone_len < t.zone_b_len
+      then error_msgf "Impossible to keep the ratio between zones"
+      else begin
+        let relayout t active =
+          {
+            t with
+            generation= Int64.add t.generation 1L
+          ; active
+          ; buf_off
+          ; buf_len
+          ; zone_a_off
+          ; zone_a_len= zone_len
+          ; zone_b_off
+          ; zone_b_len= zone_len
+          }
+        in
+        let candidates = [ (`B, zone_b_off); (`A, zone_a_off) ] in
+        let fits (_, dst) = not (overlap (src_off, used) (dst, used)) in
+        match List.find_opt fits candidates with
+        | Some (active, dst) ->
+            Log.debug (fun m ->
+                m "expand: copy %d byte(s) from %d to %d" used src_off dst);
+            copy t ~src:src_off ~dst ~len:used;
+            let t = relayout t active in
+            write t.blk t; Ok t
+        | None ->
+            let dst, _ = bounds t `Inactive in
+            copy t ~src:src_off ~dst ~len:used;
+            let t = commit t in
+            let src_off, _ = bounds t `Active in
+            copy t ~src:src_off ~dst:zone_b_off ~len:used;
+            let t = relayout t `B in
+            write t.blk t; Ok t
+      end
     end
 end

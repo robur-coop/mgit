@@ -142,6 +142,20 @@ module Make (Block : Mgit_blk.BLOCK) = struct
     | Error `Invalid_metadata -> error_msgf "Invalid metadata"
     | Error (`Msg _) as err -> err
 
+  let expand ?length blk =
+    match Blk.make ~rd ~wr blk with
+    | Error (`Msg _) as err -> err
+    | Ok t ->
+        let m = Blk.metadata t in
+        let used =
+          List.fold_left Int.max m.hdr_len
+            [ m.pack_off + m.pack_len; m.idx_off + m.idx_len ]
+        in
+        begin match Blk.expand ~used ?length t with
+        | Ok _ -> Ok ()
+        | Error (`Msg _) as err -> err
+        end
+
   let load blk =
     match Blk.make ~rd ~wr blk with
     | Ok blk -> Ok (reload blk)

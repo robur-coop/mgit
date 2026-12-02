@@ -61,6 +61,18 @@ module Make (Block : BLOCK) : sig
     -> Block.t
     -> ('m t, [> `Invalid_metadata | `Msg of string ]) result
 
+  val expand :
+    ?used:int -> ?length:int -> 'm t -> ('m t, [> `Msg of string ]) result
+  (** [expand ~used ~length t] grows the layout of [t] to [length] bytes (the
+      length of the block-device by default) by keeping the ratio between the
+      temporary zone and the zones A and B. [used] is the number of bytes of the
+      active zone which must be kept (the whole zone by default). If the current
+      layout already covers [length] bytes, [t] is returned unchanged.
+
+      The active zone is copied into a zone of the new layout which does not
+      overlap it, then the superblock is updated: a failure in the middle of
+      [expand] keeps the old layout valid. *)
+
   val make :
        wr:('m -> Bstr.t -> int)
     -> rd:(Bstr.t -> ('m, [ `Invalid_metadata ]) result)

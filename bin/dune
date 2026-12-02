@@ -72,6 +72,11 @@
  (modules mgit_checkout)
  (libraries mirage-crypto-rng.unix miou.unix mgit.unix mgit.cli))
 
+(library
+ (name mgit_expand)
+ (modules mgit_expand)
+ (libraries miou.unix mgit.unix mgit.cli))
+
 (executable
  (name main)
  (modules main)
@@ -91,4 +96,5 @@
   mgit_branches
   mgit_pack
   mgit_checkout
+  mgit_expand
   mgit.cli))
