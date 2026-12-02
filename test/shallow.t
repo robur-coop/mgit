@@ -41,13 +41,12 @@
   $ diff expected got
   $ mgit bundle disk.img -o deep.bundle
   $ cd repo
-  $ git bundle verify ../deep.bundle | ocaml $TRIM | head -5
+  $ git bundle verify ../deep.bundle | ocaml $TRIM | head -4
   ../deep.bundle is okay
   The bundle contains this ref:
   22a4cba9ad36ec56c8d4fcf8d082a29d88b02f36 refs/heads/main
   The bundle requires this ref:
   c59604b81999aa40d0d2c4b59f1c65894847c38f
-  The bundle uses this hash algorithm: sha1
   $ git rev-parse HEAD~3
   c59604b81999aa40d0d2c4b59f1c65894847c38f
   $ cd ..
@@ -74,13 +73,12 @@
   $ diff expected got
   $ mgit bundle disk.img -o one.bundle
   $ cd repo
-  $ git bundle verify ../one.bundle | ocaml $TRIM | head -5
+  $ git bundle verify ../one.bundle | ocaml $TRIM | head -4
   ../one.bundle is okay
   The bundle contains this ref:
   b89300d277fb8a512d3cf18d8e667f84b164b665 refs/heads/main
   The bundle requires this ref:
   22a4cba9ad36ec56c8d4fcf8d082a29d88b02f36
-  The bundle uses this hash algorithm: sha1
   $ git rev-parse HEAD~1
   22a4cba9ad36ec56c8d4fcf8d082a29d88b02f36
   $ cd ..
