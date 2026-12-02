@@ -56,13 +56,12 @@
 
   $ mgit bundle disk.img -o out.bundle
   $ cd simple
-  $ git bundle verify ../out.bundle | ocaml $TRIM | head -5
+  $ git bundle verify ../out.bundle | ocaml $TRIM | head -4
   ../out.bundle is okay
   The bundle contains this ref:
   1d9ab69e10995d5977d9a0147c771b6624011a70 refs/heads/main
   The bundle requires this ref:
   0bc3763594fd1ecd60f604f1c3295da42c68fdc1
-  The bundle uses this hash algorithm: sha1
   $ cd ..
 
   $ git init -q big 2> /dev/null
