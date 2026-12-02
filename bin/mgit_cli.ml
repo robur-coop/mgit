@@ -164,6 +164,192 @@ let setup_hxd cols groupsize len uppercase =
   Hxd.xxd ?cols ?groupsize ?long:len ~uppercase colorscheme
 
 let setup_hxd = Term.(const setup_hxd $ cols $ groupsize $ len $ uppercase)
+let docs_dns = "DOMAIN NAME SERVICE"
+
+let timeout =
+  let is_digit = function '0' .. '9' -> true | _ -> false in
+  let parser str =
+    let len =
+      let len = ref 0 in
+      while !len < String.length str && is_digit str.[!len] do
+        incr len
+      done;
+      !len
+    in
+    let meter = String.sub str len (String.length str - len) in
+    let value = String.sub str 0 len in
+    match meter with
+    | "ns" -> Ok (Int64.of_string value)
+    | "us" -> Ok (Duration.of_us (int_of_string value))
+    | "ms" -> Ok (Duration.of_ms (int_of_string value))
+    | "sec" | "s" -> Ok (Duration.of_sec (int_of_string value))
+    | "min" | "m" -> Ok (Duration.of_min (int_of_string value))
+    | "hour" | "h" -> Ok (Duration.of_hour (int_of_string value))
+    | _ -> error_msgf "Invalid time: %S" str
+  in
+  Arg.conv ~docv:"TIME" (parser, Duration.pp)
+
+let aaaa_timeout =
+  let doc = "The timeout applied to the IPv6 resolution." in
+  let open Arg in
+  value
+  & opt (some timeout) None
+  & info [ "aaaa-timeout" ] ~doc ~docv:"TIME" ~docs:docs_dns
+
+let connect_delay =
+  let doc =
+    "Time to repeat another connection attempt if the others don't respond."
+  in
+  let open Arg in
+  value
+  & opt (some timeout) None
+  & info [ "connect-delay" ] ~doc ~docv:"TIME" ~docs:docs_dns
+
+let connect_timeout =
+  let doc = "The timeout applied to $(b,connect())." in
+  let open Arg in
+  value
+  & opt (some timeout) None
+  & info [ "connect-timeout" ] ~doc ~docv:"TIME" ~docs:docs_dns
+
+let resolve_timeout =
+  let doc = "The timeout applied to the domain-name resolution." in
+  let open Arg in
+  value
+  & opt (some timeout) None
+  & info [ "resolve-timeout" ] ~doc ~docv:"TIME" ~docs:docs_dns
+
+let resolve_retries =
+  let doc = "The number $(i,N) of attempts to make a connection." in
+  let open Arg in
+  value
+  & opt (some int) None
+  & info [ "resolve-retries" ] ~doc ~docv:"N" ~docs:docs_dns
+
+type happy_eyeballs = {
+    aaaa_timeout: int64 option
+  ; connect_delay: int64 option
+  ; connect_timeout: int64 option
+  ; resolve_timeout: int64 option
+  ; resolve_retries: int option
+}
+
+let setup_happy_eyeballs aaaa_timeout connect_delay connect_timeout
+    resolve_timeout resolve_retries = function
+  | false ->
+      Some
+        {
+          aaaa_timeout
+        ; connect_delay
+        ; connect_timeout
+        ; resolve_timeout
+        ; resolve_retries
+        }
+  | _ -> None
+
+let without_happy_eyeballs =
+  let doc = "Don't use the happy-eyeballs algorithm (RFC8305)." in
+  let open Arg in
+  value & flag & info [ "without-happy-eyeballs" ] ~doc ~docs:docs_dns
+
+let setup_happy_eyeballs =
+  let open Term in
+  const setup_happy_eyeballs
+  $ aaaa_timeout
+  $ connect_delay
+  $ connect_timeout
+  $ resolve_timeout
+  $ resolve_retries
+  $ without_happy_eyeballs
+
+let ipaddr_with_port_of_string ~default str =
+  match Ipaddr.with_port_of_string ~default str with
+  | Ok _ as value -> value
+  | Error _ as err -> begin
+      let host, port =
+        match String.split_on_char ':' str with
+        | [ host; port ] -> (host, int_of_string_opt port)
+        | _ -> (str, Some default)
+      in
+      match (port, Unix.gethostbyname host) with
+      | Some port, { Unix.h_addr_list; _ } when Array.length h_addr_list > 0 ->
+          Ok (Ipaddr_unix.of_inet_addr h_addr_list.(0), port)
+      | _ | (exception Not_found) -> err
+    end
+
+let nameserver_of_string str =
+  let ( let* ) = Result.bind in
+  match String.split_on_char ':' str with
+  | "tls" :: rest -> (
+      let str = String.concat ":" rest in
+      match String.split_on_char '!' str with
+      | [ nameserver ] ->
+          let* ipaddr, port =
+            ipaddr_with_port_of_string ~default:853 nameserver
+          in
+          let* authenticator = Ca_certs.authenticator () in
+          let* tls = Tls.Config.client ~authenticator () in
+          Ok (`Tcp, `Tls (tls, ipaddr, port))
+      | nameserver :: authenticator ->
+          let* ipaddr, port =
+            ipaddr_with_port_of_string ~default:853 nameserver
+          in
+          let authenticator = String.concat "!" authenticator in
+          let* authenticator = X509.Authenticator.of_string authenticator in
+          let time () = Some (Ptime.v (Ptime_clock.now_d_ps ())) in
+          let authenticator = authenticator time in
+          let* tls = Tls.Config.client ~authenticator () in
+          Ok (`Tcp, `Tls (tls, ipaddr, port))
+      | [] -> assert false)
+  | "tcp" :: nameserver ->
+      let str = String.concat ":" nameserver in
+      let* ipaddr, port = ipaddr_with_port_of_string ~default:53 str in
+      Ok (`Tcp, `Plaintext (ipaddr, port))
+  | "udp" :: nameserver | nameserver ->
+      let str = String.concat ":" nameserver in
+      let* ipaddr, port = ipaddr_with_port_of_string ~default:53 str in
+      Ok (`Udp, `Plaintext (ipaddr, port))
+
+type nameserver =
+  [ `Plaintext of Ipaddr.t * int | `Tls of Tls.Config.client * Ipaddr.t * int ]
+
+let nameserver =
+  let parser = nameserver_of_string in
+  let pp ppf = function
+    | _, `Tls (_, ipaddr, 853) ->
+        Fmt.pf ppf "tls:%a!<authenticator>" Ipaddr.pp ipaddr
+    | _, `Tls (_, ipaddr, port) ->
+        Fmt.pf ppf "tls:%a:%d!<authenticator>" Ipaddr.pp ipaddr port
+    | `Tcp, `Plaintext (ipaddr, 53) -> Fmt.pf ppf "tcp:%a" Ipaddr.pp ipaddr
+    | `Udp, `Plaintext (ipaddr, 53) -> Fmt.pf ppf "%a" Ipaddr.pp ipaddr
+    | `Tcp, `Plaintext (ipaddr, port) ->
+        Fmt.pf ppf "tcp:%a:%d" Ipaddr.pp ipaddr port
+    | `Udp, `Plaintext (ipaddr, port) ->
+        Fmt.pf ppf "%a:%d" Ipaddr.pp ipaddr port
+  in
+  Arg.conv (parser, pp) ~docv:"NAMESERVER"
+
+let nameservers =
+  let doc = "The $(i,NAMESERVER) used to resolve domain-names." in
+  let google_com = (`Udp, `Plaintext (Ipaddr.of_string_exn "8.8.8.8", 53)) in
+  let open Arg in
+  value
+  & opt_all nameserver [ google_com ]
+  & info [ "n"; "nameserver" ] ~doc ~docv:"NAMESERVER" ~docs:docs_dns
+
+let setup_nameservers nameservers =
+  let tcp, udp =
+    List.partition_map
+      (function `Udp, v -> Either.Right v | `Tcp, v -> Either.Left v)
+      nameservers
+  in
+  match (tcp, udp) with
+  | [], [] -> `Ok None
+  | [], nameservers -> `Ok (Some (`Udp, nameservers))
+  | nameservers, [] -> `Ok (Some (`Tcp, nameservers))
+  | _ -> `Error (true, "Impossible to use TCP & UDP protocols for nameservers")
+
+let setup_nameservers = Term.(ret (const setup_nameservers $ nameservers))
 
 module Block = Mgit_unix.Block
 module Flow = Mgit_unix.Flow
@@ -173,13 +359,24 @@ let ssh =
   let doc = "The $(b,ssh) executable we use for SSH transports." in
   Cmd.Env.info "MGIT_SSH" ~doc
 
-let setup_context () =
+let setup_context happy_eyeballs nameservers =
   let ssh = Sys.getenv_opt "MGIT_SSH" in
-  Flow.ctx ?ssh ()
+  match (happy_eyeballs, nameservers) with
+  | None, None -> Flow.ctx ?ssh ()
+  | Some cfg, _ ->
+      let happy_eyeballs =
+        Happy_eyeballs.create ?aaaa_timeout:cfg.aaaa_timeout
+          ?connect_delay:cfg.connect_delay ?connect_timeout:cfg.connect_timeout
+          ?resolve_timeout:cfg.resolve_timeout
+          ?resolve_retries:cfg.resolve_retries
+          (Mtime_clock.elapsed_ns ())
+      in
+      Flow.ctx ~happy_eyeballs ?ssh ()
+  | None, Some _ -> assert false
 
 let setup_context =
   let open Term in
-  const setup_context $ const ()
+  const setup_context $ setup_happy_eyeballs $ setup_nameservers
 
 let date =
   let doc = "The $(b,epoch) time used for commits." in

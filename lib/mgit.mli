@@ -51,6 +51,8 @@ module Make (Block : Blk.BLOCK) (Flow : Sync.S) : sig
       [http(s)://host[:port]/path], followed by [#branch] to choose the branch
       to follow ([main] by default). *)
 
+  val context : 'k t -> Flow.ctx option
+
   val format :
     ?ratio:float -> ?length:int -> Block.t -> (unit, [> error ]) result
   (** [format block] prepares [block] to hold a repository. [ratio] is the part

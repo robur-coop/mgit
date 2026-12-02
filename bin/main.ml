@@ -4,6 +4,21 @@ let default =
   let open Term in
   ret (const (`Help (`Pager, None)))
 
+let example_ssh =
+  {sh|#!/bin/sh
+while [ \$# -gt 0 ]; do
+  case "\$1" in
+    # mgit can use [-o SendEnv=GIT_PROTOCOL]
+    -o) OPT="-o \$2"; shift 2;;
+    # mgit can specify the port
+    -p) PORT="-p \$2"; shift 2;;
+    *) break ;;
+  esac
+done
+HOST=\$1
+shift
+ssh \$CTL \$PORT -i my_special_id \$HOST \$*|sh}
+
 let () =
   let doc =
     "A tool to manipulate a Git repository as a block device in OCaml."
@@ -13,7 +28,7 @@ let () =
       `P
         "Typically, a Git repository consists of the repository's contents, \
          along with a $(i,.git) subfolder that the Git tool can manipulate. \
-         With mgit, the aim is to create an image file containing all the \
+         With $(tname), the aim is to create an image file containing all the \
          information relating to your Git repository and to be able to extract \
          its current contents from it. It is therefore no longer a matter of \
          working with a folder containing a $(i,.git) subfolder, but rather of \
@@ -43,8 +58,8 @@ let () =
     ; `Pre
         "\\$ mgit create --size=10MiB disk.img\n\
          \\$ mgit pull disk.img -r git@remote:user/repo.git\n\
-         \\$ echo 'Hello World!' | mgit set disk.img -r \
-         git@remote:user/repo.git /mgit.txt -"
+         \\$ echo 'Hello World!' | mgit set disk.img -r \\\\\n\
+        \  git@remote:user/repo.git /mgit.txt -"
     ; `P
         "In this example, we create a file called $(b,disk.img) which will \
          contain our repository $(b,git@remote:user/repo.git) (the size may \
@@ -58,10 +73,18 @@ let () =
     ; `P
         "In the case of SSH, $(tname) uses your $(b,ssh) client directly, but \
          you can modify the command to use via $(b,MGIT_SSH) (if you wish to \
-         add more options or use a different program)."
+         add more options or use a different program). For example, you could \
+         write a script to specify a particular SSH key when $(tname) wants to \
+         synchronise with a remote Git repository."; `Pre example_ssh
+    ; `Pre "\\$ MGIT_SSH=my_special_script.sh mgit ..."
     ; `P
         "As for HTTP, $(tname) uses its own OCaml implementation of HTTP as \
-         well as its own OCaml implementation of TLS."
+         well as its own OCaml implementation of TLS. There is therefore a \
+         whole range of options for controlling DNS resolution (which, by \
+         default, uses the resolution provided by the system) as well as the \
+         certificates we should accept (and authorise certain ones that are \
+         not part of the Network Security Service). The $(b,--nameserver) and \
+         $(b,--authenticator) options are undoubtedly the most interesting."
     ]
   in
   let info = Cmd.info "mgit" ~doc ~man ~envs:[ Mgit_cli.ssh; Mgit_cli.date ] in

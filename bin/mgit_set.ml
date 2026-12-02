@@ -1,6 +1,7 @@
 module Git = Mgit_unix
 
 let ( let* ) = Result.bind
+let ( let@ ) finally fn = Fun.protect ~finally fn
 
 let contents_of_in_channel ic =
   let tmp = Bytes.create 0x7ff in
@@ -16,6 +17,7 @@ let contents_of_in_channel ic =
 
 let run _quiet git message path input =
   Miou_unix.run @@ fun () ->
+  let@ () = Git.Flow.daemon (Git.context git) in
   let contents =
     match input with
     | Some None -> contents_of_in_channel stdin

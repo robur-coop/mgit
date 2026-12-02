@@ -71,6 +71,7 @@ module Make (Block : Blk.BLOCK) (Flow : Sync.S) = struct
 
   let error_msgf fmt = Fmt.kstr (fun msg -> Error (`Msg msg)) fmt
   let ( let* ) = Result.bind
+  let context { remote; _ } = Option.map context remote
 
   let store_of t =
     match t.pinned with

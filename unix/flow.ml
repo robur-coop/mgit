@@ -2,33 +2,73 @@ let error_msgf fmt = Fmt.kstr (fun msg -> Error (`Msg msg)) fmt
 let ( let* ) = Result.bind
 let inhibit fn value = try fn value with _exn -> ()
 
-type ctx = { ssh: string; authenticator: X509.Authenticator.t option }
+type ctx = {
+    ssh: string
+  ; authenticator: X509.Authenticator.t option
+  ; happy_eyeballs: Happy_eyeballs.t option
+  ; nameservers:
+      (Dns.proto * Dns_client_miou_unix.Transport.io_addr list) option
+  ; mutable service: Happy_eyeballs_miou_unix.t option
+  ; mutable dns: Dns_client_miou_unix.t option
+}
 
-let ctx ?(ssh = "ssh") ?authenticator () = { ssh; authenticator }
+let ctx ?happy_eyeballs ?nameservers ?(ssh = "ssh") ?authenticator () =
+  { ssh; authenticator; happy_eyeballs; nameservers; service= None; dns= None }
+
+let daemon ctx =
+  match ctx.happy_eyeballs with
+  | Some happy_eyeballs ->
+      let daemon, t = Happy_eyeballs_miou_unix.create ~happy_eyeballs () in
+      let dns = Dns_client_miou_unix.create ?nameservers:ctx.nameservers t in
+      let getaddrinfo record domain_name =
+        match record with
+        | `A ->
+            let* ipaddr = Dns_client_miou_unix.gethostbyname dns domain_name in
+            Ok Ipaddr.(Set.singleton (V4 ipaddr))
+        | `AAAA ->
+            let* ipaddr = Dns_client_miou_unix.gethostbyname6 dns domain_name in
+            Ok Ipaddr.(Set.singleton (V6 ipaddr))
+      in
+      Happy_eyeballs_miou_unix.inject t getaddrinfo;
+      let finally () = Happy_eyeballs_miou_unix.kill daemon in
+      ctx.service <- Some t;
+      ctx.dns <- Some dns;
+      finally
+  | None -> ignore
+
+let daemon ctx = Option.map daemon ctx |> Option.value ~default:ignore
 
 (* TCP/IP *)
 
-let resolve host port =
-  let hints = Unix.[ AI_SOCKTYPE SOCK_STREAM; AI_FAMILY PF_INET ] in
-  match Unix.getaddrinfo host (string_of_int port) hints with
-  | [] -> error_msgf "%s:%d: no address" host port
-  | infos -> Ok (List.map (fun { Unix.ai_addr; _ } -> ai_addr) infos)
-  | exception Unix.Unix_error (err, _, _) ->
-      error_msgf "%s: %s" host (Unix.error_message err)
+let resolve ctx host port =
+  match ctx.dns with
+  | None -> begin
+      let hints = Unix.[ AI_SOCKTYPE SOCK_STREAM; AI_FAMILY PF_INET ] in
+      match Unix.getaddrinfo host (string_of_int port) hints with
+      | [] -> error_msgf "%s:%d: no address" host port
+      | infos -> Ok (List.map (fun { Unix.ai_addr; _ } -> ai_addr) infos)
+      | exception Unix.Unix_error (err, _, _) ->
+          error_msgf "%s: %s" host (Unix.error_message err)
+    end
+  | Some dns ->
+      let* domain_name = Domain_name.of_string host in
+      let* domain_name = Domain_name.host domain_name in
+      let* ipaddr = Dns_client_miou_unix.gethostbyname dns domain_name in
+      Ok [ Unix.ADDR_INET (Ipaddr_unix.to_inet_addr (Ipaddr.V4 ipaddr), port) ]
 
 let pp_sockaddr ppf = function
   | Unix.ADDR_UNIX name -> Format.fprintf ppf "<%s>" name
   | Unix.ADDR_INET (inet_addr, port) ->
       Format.fprintf ppf "%s:%d" (Unix.string_of_inet_addr inet_addr) port
 
-let connect ?port ?tls_config host =
+let connect_system ctx ?port ?tls_config host =
   let port =
     match (port, tls_config) with
     | None, None -> 80
     | None, Some _ -> 443
     | Some port, _ -> port
   in
-  let* addr = Result.map List.hd (resolve host port) in
+  let* addr = Result.map List.hd (resolve ctx host port) in
   let[@warning "-8"] (Unix.ADDR_INET (inet_addr, port)) = addr in
   let socket =
     if Unix.is_inet6_addr inet_addr then Miou_unix.tcpv6 ()
@@ -57,6 +97,29 @@ let connect ?port ?tls_config host =
           Ok (`Tls tls, ipaddr, port, epoch)
       | None -> Ok (`Tcp socket, ipaddr, port, None)
     end
+
+let connect_happy_eyeballs ?port ?tls_config happy_eyeballs host =
+  let port =
+    match (port, tls_config) with
+    | None, None -> 80
+    | None, Some _ -> 443
+    | Some port, _ -> port
+  in
+  let* (ipaddr, port), fd =
+    Happy_eyeballs_miou_unix.connect happy_eyeballs host [ port ]
+  in
+  match tls_config with
+  | None -> Ok (`Tcp fd, ipaddr, port, None)
+  | Some tls_config ->
+      let tls = Tls_miou_unix.client_of_fd tls_config fd in
+      let epoch = Tls_miou_unix.epoch tls in
+      Ok (`Tls tls, ipaddr, port, epoch)
+
+let connect ctx ?port ?tls_config host =
+  match ctx.service with
+  | Some happy_eyeballs ->
+      connect_happy_eyeballs ?port ?tls_config happy_eyeballs host
+  | None -> connect_system ctx ?port ?tls_config host
 
 let owned ~finally value =
   let resource = Miou.Ownership.create ~finally value in
@@ -169,7 +232,7 @@ module Client = struct
       | _ -> ()
     in
     let meth = (meth :> H1.Method.t) in
-    let resolver = `User connect in
+    let resolver = `User (connect ctx) in
     let authenticator = ctx.authenticator in
     let follow_redirect = true in
     let fn = handler in
@@ -196,7 +259,7 @@ let connect ctx edn ~service ~version =
   | `Git ->
       let host = edn.Mgit_sync.Endpoint.host
       and port = Mgit_sync.Endpoint.port edn in
-      let* targets = resolve host port in
+      let* targets = resolve ctx host port in
       let* fd, resource = attempt targets in
       Ok { flow= Tcp fd; resource }
   | `SSH ->

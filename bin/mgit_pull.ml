@@ -1,9 +1,11 @@
 module Git = Mgit_unix
 
 let ( let* ) = Result.bind
+let ( let@ ) finally fn = Fun.protect ~finally fn
 
 let run quiet git =
   Miou_unix.run @@ fun () ->
+  let@ () = Git.Flow.daemon (Git.context git) in
   let* changes = Git.pull git in
   let fn0 branch = function
     | `Add path ->

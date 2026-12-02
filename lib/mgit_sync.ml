@@ -65,6 +65,8 @@ module Make (Flow : S) = struct
   let reword t =
     Protocol.reword_error (fun err -> `Msg (Fmt.str "%a" Smart.pp_error err)) t
 
+  let context ({ ctx; _ } : remote) = ctx
+
   let paths t store commit =
     let tbl = Hashtbl.create 0x100 in
     let rec go rev_path uid =
