@@ -41,8 +41,9 @@
   $ diff expected got
   $ mgit bundle disk.img -o deep.bundle
   $ cd repo
-  $ git bundle verify ../deep.bundle | ocaml $TRIM | head -4
+  $ git bundle verify ../deep.bundle > verify.out
   ../deep.bundle is okay
+  $ ocaml $TRIM < verify.out | head -4
   The bundle contains this ref:
   22a4cba9ad36ec56c8d4fcf8d082a29d88b02f36 refs/heads/main
   The bundle requires this ref:
@@ -73,8 +74,9 @@
   $ diff expected got
   $ mgit bundle disk.img -o one.bundle
   $ cd repo
-  $ git bundle verify ../one.bundle | ocaml $TRIM | head -4
+  $ git bundle verify ../one.bundle > verify.out
   ../one.bundle is okay
+  $ ocaml $TRIM < verify.out | head -4
   The bundle contains this ref:
   b89300d277fb8a512d3cf18d8e667f84b164b665 refs/heads/main
   The bundle requires this ref:

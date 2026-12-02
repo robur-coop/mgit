@@ -56,8 +56,9 @@
 
   $ mgit bundle disk.img -o out.bundle
   $ cd simple
-  $ git bundle verify ../out.bundle | ocaml $TRIM | head -4
+  $ git bundle verify ../out.bundle > verify.out
   ../out.bundle is okay
+  $ ocaml $TRIM < verify.out | head -4
   The bundle contains this ref:
   1d9ab69e10995d5977d9a0147c771b6624011a70 refs/heads/main
   The bundle requires this ref:

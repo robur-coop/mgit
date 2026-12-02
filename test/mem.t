@@ -78,14 +78,16 @@
   hello from memory
   $ cd work
   $ git fetch -q origin
-  $ git bundle verify ../two.bundle 2>&1 | ocaml $TRIM | head -5
+  $ git bundle verify ../two.bundle > verify.out
   ../two.bundle is okay
+  $ ocaml $TRIM < verify.out | head -4
   The bundle contains this ref:
   ec85e1ca5c2b84b9e9f934d6ba1f0bbb599821eb refs/heads/main
   The bundle requires this ref:
   6e7363c4ab13edc5550a39567be9de7ab42bf539
-  $ git bundle verify ../one.bundle 2>&1 | ocaml $TRIM | head -5
+  $ git bundle verify ../one.bundle > verify.out
   ../one.bundle is okay
+  $ ocaml $TRIM < verify.out | head -4
   The bundle contains this ref:
   ec85e1ca5c2b84b9e9f934d6ba1f0bbb599821eb refs/heads/main
   The bundle requires this ref:
