@@ -360,10 +360,11 @@ let ssh =
   Cmd.Env.info "MGIT_SSH" ~doc
 
 let setup_context happy_eyeballs nameservers =
+  Mirage_crypto_rng_unix.use_default ();
   let ssh = Sys.getenv_opt "MGIT_SSH" in
   match (happy_eyeballs, nameservers) with
-  | None, None -> Flow.ctx ?ssh ()
-  | Some cfg, _ ->
+  | None, _ -> Flow.ctx ?ssh ()
+  | Some cfg, nameservers ->
       let happy_eyeballs =
         Happy_eyeballs.create ?aaaa_timeout:cfg.aaaa_timeout
           ?connect_delay:cfg.connect_delay ?connect_timeout:cfg.connect_timeout
@@ -371,8 +372,7 @@ let setup_context happy_eyeballs nameservers =
           ?resolve_retries:cfg.resolve_retries
           (Mtime_clock.elapsed_ns ())
       in
-      Flow.ctx ~happy_eyeballs ?ssh ()
-  | None, Some _ -> assert false
+      Flow.ctx ~happy_eyeballs ?nameservers ?ssh ()
 
 let setup_context =
   let open Term in
