@@ -86,5 +86,11 @@
 
 (cram
  (package mgit)
+ (applies_to remove)
+ (locks git-daemon)
+ (deps %{bin:mgit}))
+
+(cram
+ (package mgit)
  (applies_to expand)
  (deps %{bin:mgit} count.ml))
