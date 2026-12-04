@@ -177,7 +177,7 @@ module Make (Block : Blk.BLOCK) (Flow : Sync.S) = struct
     | None -> None
     | Some uid ->
         begin match unsafe_read t uid with
-        | Some (`A, payload) -> Mgit_object.tree_of_commit payload
+        | Some (`A, payload) -> Object.tree_of_commit payload
         | _ -> None
         end
 
@@ -187,12 +187,12 @@ module Make (Block : Blk.BLOCK) (Flow : Sync.S) = struct
       | name :: rest ->
           begin match unsafe_read t uid with
           | Some (`B, payload) ->
-              begin match Mgit_object.Tree.of_string payload with
+              begin match Object.Tree.of_string payload with
               | Error (`Msg _) -> None
               | Ok tree ->
-                  begin match Mgit_object.Tree.find tree name with
+                  begin match Object.Tree.find tree name with
                   | None -> None
-                  | Some { Mgit_object.Tree.perm; node; _ } ->
+                  | Some { Object.Tree.perm; node; _ } ->
                       if rest = [] then Some (perm, node) else go node rest
                   end
               end
@@ -217,15 +217,15 @@ module Make (Block : Blk.BLOCK) (Flow : Sync.S) = struct
     | Some (_, uid) ->
         begin match unsafe_read t uid with
         | Some (`B, payload) ->
-            begin match Mgit_object.Tree.of_string payload with
+            begin match Object.Tree.of_string payload with
             | Error (`Msg _ as err) -> Error err
             | Ok tree ->
-                let fn { Mgit_object.Tree.perm; name; _ } =
+                let fn { Object.Tree.perm; name; _ } =
                   match perm with
                   | `Dir -> (name, `Dictionary)
                   | _ -> (name, `Value)
                 in
-                Ok (List.map fn (Mgit_object.Tree.to_list tree))
+                Ok (List.map fn (Object.Tree.to_list tree))
             end
         | _ -> error_msgf "%s is not a directory" path
         end
@@ -234,10 +234,10 @@ module Make (Block : Blk.BLOCK) (Flow : Sync.S) = struct
     let rec go acc rev_path uid =
       match unsafe_read t uid with
       | Some (`B, payload) ->
-          begin match Mgit_object.Tree.of_string payload with
+          begin match Object.Tree.of_string payload with
           | Error (`Msg _) -> acc
           | Ok tree ->
-              let each acc { Mgit_object.Tree.perm; name; node } =
+              let each acc { Object.Tree.perm; name; node } =
                 match perm with
                 | `Dir -> go acc (name :: rev_path) node
                 | `Commit -> acc (* a submodule *)
@@ -248,7 +248,7 @@ module Make (Block : Blk.BLOCK) (Flow : Sync.S) = struct
                     | _ -> acc
                     end
               in
-              List.fold_left each acc (Mgit_object.Tree.to_list tree)
+              List.fold_left each acc (Object.Tree.to_list tree)
           end
       | _ -> acc
     in
@@ -326,7 +326,7 @@ module Make (Block : Blk.BLOCK) (Flow : Sync.S) = struct
             Atomic.set t.shared.store (Blk_store store);
             Ok ()
         | Error (`Not_found uid) ->
-            error_msgf "%a is unavailable" Mgit_object.pp_uid uid
+            error_msgf "%a is unavailable" Object.pp_uid uid
         | Error (`Msg _ | `Out_of_space) as err -> err
         end
     | Mem_store store ->
@@ -369,10 +369,9 @@ module Make (Block : Blk.BLOCK) (Flow : Sync.S) = struct
       let message = Option.value ~default:"Committed by mgit" message in
       let message = Some (message ^ "\n") in
       let commit =
-        Mgit_object.Commit.make ~tree ~parents ~author:user ~committer:user
-          message
+        Object.Commit.make ~tree ~parents ~author:user ~committer:user message
       in
-      let root = Change.add news `A (Mgit_object.Commit.to_string commit) in
+      let root = Change.add news `A (Object.Commit.to_string commit) in
       generation t ~news (replace (unsafe_references t) (branch t) root)
 
   let pack_of t ?(lookup = Fun.const None) uids =
@@ -435,7 +434,7 @@ module Make (Block : Blk.BLOCK) (Flow : Sync.S) = struct
         push t
 
   let set t ?(perm = `Normal) path contents =
-    stage t (segments path, `Set ((perm :> Mgit_object.Tree.perm), contents))
+    stage t (segments path, `Set ((perm :> Object.Tree.perm), contents))
 
   let remove t path = stage t (segments path, `Rem)
 
@@ -542,7 +541,7 @@ module Make (Block : Blk.BLOCK) (Flow : Sync.S) = struct
       List.map (fun u -> { u with name= reference u.name }) updates
     in
     let current = unsafe_references t in
-    let pp_uid = Fmt.option ~none:(Fmt.any "nothing") Mgit_object.pp_uid in
+    let pp_uid = Fmt.option ~none:(Fmt.any "nothing") Object.pp_uid in
     let* () =
       let fn acc { name; old; _ } =
         let* () = acc in
@@ -564,10 +563,8 @@ module Make (Block : Blk.BLOCK) (Flow : Sync.S) = struct
           let* () = acc in
           match reader uid with
           | Some (`A, _) -> Ok ()
-          | Some _ ->
-              error_msgf "%s: %a is not a commit" name Mgit_object.pp_uid uid
-          | None ->
-              error_msgf "%s: %a is unavailable" name Mgit_object.pp_uid uid
+          | Some _ -> error_msgf "%s: %a is not a commit" name Object.pp_uid uid
+          | None -> error_msgf "%s: %a is unavailable" name Object.pp_uid uid
         in
         List.fold_left fn (Ok ()) updates
       in
@@ -702,7 +699,7 @@ module Make (Block : Blk.BLOCK) (Flow : Sync.S) = struct
         let number_of_objects = List.length entries in
         let pack = Pack.to_seq ~load ~number_of_objects targets in
         let hdr =
-          Bundle.make ~ref_length:Mgit_object.ref_length
+          Bundle.make ~ref_length:Object.ref_length
             ~prerequisites:(Mgit_mem.prerequisites store)
             (Mgit_mem.references store)
         in
@@ -746,8 +743,8 @@ module Make (Block : Blk.BLOCK) (Flow : Sync.S) = struct
         let* () = acc in
         match unsafe_read t uid with
         | Some (`A, _) -> Ok ()
-        | Some _ -> error_msgf "%a is not a commit" Mgit_object.pp_uid uid
-        | None -> error_msgf "%a is unavailable" Mgit_object.pp_uid uid
+        | Some _ -> error_msgf "%a is not a commit" Object.pp_uid uid
+        | None -> error_msgf "%a is unavailable" Object.pp_uid uid
       in
       List.fold_left check (Ok ()) wants
     in
