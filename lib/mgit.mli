@@ -116,6 +116,11 @@ module Make (Block : Blk.BLOCK) (Flow : Sync.S) : sig
   (** [commit t] is the last commit of the branch of [t], [`Dirty] while we are
       inside of a {!val:change_and_push}, [None] for an empty repository. *)
 
+  val history : 'k t -> Object.Commit.t list
+  (** [history t] is a set of commits which represent the history starting from
+      {!val:commit}. This set contains the commit {!val:commit} and its
+      (transitive) parents. *)
+
   val get : 'k t -> string -> (perm * string, [> error ]) result
   (** [get t path] is the contents of the file [path] (e.g. ["/dir/file"]). *)
 

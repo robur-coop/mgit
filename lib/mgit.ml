@@ -172,6 +172,42 @@ module Make (Block : Blk.BLOCK) (Flow : Sync.S) = struct
     | Some uid, None -> Some (`Clean uid)
     | Some uid, Some _ -> Some (`Dirty uid)
 
+  let unsafe_history t =
+    match unsafe_head t with
+    | None -> []
+    | Some uid ->
+        let read_commit uid =
+          let ( let* ) = Result.bind in
+          let* kind, str =
+            Option.to_result ~none:`Not_found (unsafe_read t uid)
+          in
+          match kind with
+          | `A -> Object.Commit.of_string str
+          | _ -> error_msgf "Wrong object"
+        in
+        let seen = Hashtbl.create 0x10 in
+        let commits = ref [] in
+        let visited uid =
+          let uid = (uid : Carton.Uid.t :> string) in
+          if Hashtbl.mem seen uid then true
+          else begin
+            Hashtbl.replace seen uid ();
+            false
+          end
+        in
+        let rec go = function
+          | [] -> ()
+          | uid :: rest when visited uid -> go rest
+          | uid :: rest ->
+              begin match read_commit uid with
+              | Ok commit ->
+                  commits := commit :: !commits;
+                  go (rest @ commit.Object.Commit.parents)
+              | Error _ -> go rest
+              end
+        in
+        go [ uid ]; !commits
+
   let unsafe_tree_root t =
     match unsafe_head t with
     | None -> None
@@ -728,6 +764,7 @@ module Make (Block : Blk.BLOCK) (Flow : Sync.S) = struct
   let list t path = reading t @@ fun t -> unsafe_list t path
   let fold t fn acc = reading t @@ fun t -> unsafe_fold t fn acc
   let commit t = reading t unsafe_commit
+  let history t = reading t unsafe_history
   let branches t = reading t unsafe_references
   let mem t uid = reading t @@ fun t -> Option.is_some (unsafe_read t uid)
 
